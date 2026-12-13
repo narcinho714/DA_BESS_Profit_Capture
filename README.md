@@ -1,12 +1,27 @@
 # Value of a Forecast: GB Day-Ahead Power Price Forecasting and Battery Dispatch
 
-> **Status:** Weeks 1-7 of 9 complete (updated 8 Dec 2026). **M1** (ceiling and benchmark), **M2** (forecast accuracy) and **M3** (battery revenue and value captured) are done. **Headline: the forecast-driven battery (LightGBM v3) earns £33.84/MW/day against £22.19 for the fixed-hour benchmark, capturing 75% (5-95% range 71-79%) of the gap to perfect foresight**, over 542 test days. Everything marked `[TBD]` is filled in only from reproducible runs.
+> **Status: complete (December 2026).** Every number in this README is rebuilt from the raw data by one command, `python -m src.run_all` (about 4-6 minutes), and has been reproduced from a clean clone.
 
 A reproducible research project that asks one practical trading question:
 
 **How much value can a forecast-driven battery schedule capture in the Great Britain (GB) day-ahead market, and how robust is that value across market scenarios, forecast errors and operating costs?**
 
 The project forecasts GB day-ahead prices, turns the forecasts into a battery charge/discharge schedule, and compares the result with a simple benchmark and a perfect-foresight upper bound.
+
+## At a glance
+
+**Answer.** Dispatching a 20 MW / 20 MWh battery on a day-ahead price forecast earned **£33.84 per MW per day** over 542 out-of-sample days (31 May 2024 to 29 Mar 2026), against **£22.19** for a fixed-hours rule and **£37.71** with perfect foresight. The forecast captured **75% of the gap** (5-95% range 71-79%) and cut losing days from 58 to 4.
+
+![Battery revenue by schedule](reports/m3_ladder.png)
+
+**Five findings**
+1. **Using fundamentals is what pays.** Moving from copying yesterday's prices (34% captured) to a model that uses the demand, wind and solar forecasts (ridge, 73%) is worth about £6/MW/day, and the gain is clearly outside the noise.
+2. **Better accuracy did not mean more money.** LightGBM cut the typical price error by about 30% against ridge but added at most about 3 points of value captured, within bootstrap noise. A battery needs the hours ranked correctly, not prices predicted precisely.
+3. **The remaining gap is lost on ordinary days, not extreme ones.** On days with a price spike or negative prices the forecast captures 83% of the gap; on flat days 72%. Ordinary days account for 82% of what is still missed.
+4. **The result is robust.** It holds against a stronger no-model rule (62% of the remaining gap), across degradation costs from £0 to £15/MWh (75%) and for a 2-hour battery (79%); two cycles a day is harder (68%).
+5. **A windier market is better for the battery.** In an illustrative scenario with 15% more wind, prices fall but daily spreads widen, and battery revenue rises about 6%.
+
+Every input is restricted to what was published before the 09:50 gate closure on the day before delivery, and an automated test checks it on every row.
 
 > **Disclaimer.** Historical simulation for research and learning. It is not trading advice and does not show real trading results or P&L. It uses public data only. No employer data, systems or proprietary logic are used.
 
@@ -19,99 +34,69 @@ The project forecasts GB day-ahead prices, turns the forecasts into a battery ch
 | **Market** | GB day-ahead wholesale electricity market (N2EX hourly auction). Excludes Northern Ireland. |
 | **Price unit** | GBP/MWh (confirmed) |
 | **Resolution** | Hourly (half-hourly is a later extension, only if a consistent, licensed history exists) |
-| **Forecast model** | LightGBM against naive and regularised-linear baselines |
+| **Forecast model** | Three LightGBM variants against naive and ridge baselines; headline model LightGBM v3, chosen by a rule fixed before the battery results were seen |
 | **Scenarios** | Bearish, central and bullish, made by changing a few documented fundamentals |
 | **Asset (hypothetical)** | 20 MW / 20 MWh (1-hour) battery, 85% round-trip efficiency, SoC window 10-90%, 1 cycle per day, £5/MWh degradation cost. Illustrative, editable in `config/config.yaml`. |
 | **Decision layer** | Linear-programme dispatch |
 | **Analysis window** | Prices and M1: 1 Jan 2023 onwards (1,416 complete delivery days). Forecasting: **2 Jan 2023 to 29 Mar 2026 (907 days)**, the days on which every leak-safe input exists (section 5.2). The 2021-22 energy crisis is excluded from the headline and kept as a sensitivity. |
 | **Information cut-off** | 09:50 UK time on the day before delivery (N2EX gate closure). No feature uses anything published later; checked by an automated test. |
 | **Benchmarks** | Fixed-hour schedule (charge 04:00, discharge 18:00 local time, every day), forecast-driven schedule, perfect foresight |
-| **Final outputs** | Reproducible backtest, written report, Streamlit dashboard |
+| **Final outputs** | Reproducible pipeline (`python -m src.run_all`), this write-up, results and charts in `reports/` |
 | **Headline result (M3)** | Forecast-driven battery £33.84/MW/day vs benchmark £22.19 and perfect foresight £37.71: **75% of the gap captured** (5-95% range 71-79%), 542 test days (31 May 2024 to 29 Mar 2026) |
 | **M1 result (ceiling)** | Perfect foresight £38.00/MW/day vs fixed-hour benchmark £22.36/MW/day, so a forecast can capture at most about £15.6/MW/day above the benchmark |
 
 ---
 
-## 2. What you need before starting
+## 2. Requirements
 
 **Software**
 - Python **3.13** (supported range 3.10 to 3.14). Python 3.15 is not supported yet: some dependencies, such as PyYAML, had no pre-built wheels for it at the time of writing and fail to build.
-- Git, and a GitHub account to publish the repository
-- A code editor (VS Code, Spyder or similar). If using Spyder, point it at the project's `.venv` interpreter and install `spyder-kernels==3.1.*` in that environment.
-- Around 2 GB free disk space for raw and cached data
+- Git
+- Around 3 GB free disk space for raw and cached data (the embedded wind and solar archives are about 2 GB).
+- If using Spyder, point it at the project's `.venv` interpreter and install `spyder-kernels==3.1.*` in that environment.
 
-**Accounts and keys**
-| Item | Needed? | Notes |
+**Data.** Six public NESO files, downloaded by hand (no API key). Names, sources, retrieval dates and handling rules are in `DATA.md`; the files are not committed. See section 11 for where to save them.
+
+**Accounts and keys:** none needed.
+
+| Source | Used? | Notes |
 |---|---|---|
-| NESO data portal | No key | Day-ahead price CSV is downloaded manually for now. Licence and retrieval date are recorded in `DATA.md`. |
-| Elexon Insights / BMRS | No key | Reviewed in week 3; its day-ahead wind and solar forecast is published after gate closure, so it is not used (`DATA.md` section 4.1). |
-| Open-Meteo | No key | Not used in version 1 (no raw weather). Planned for an optional week 7 experiment. |
-| ENTSO-E | Optional | GB day-ahead coverage may be limited after Brexit, so it is not the primary price source. |
-
-**Time**
-- About **8 hours a week for 9 weeks (roughly 70 hours)**.
-- Weeks 6 and 7 fall over Christmas and are planned lighter.
-
-**Skills already in hand:** Python, SQL, VBA. New for this project: LightGBM, walk-forward validation, linear programming and Streamlit. Budget extra time in the weeks that introduce them.
+| NESO data portal | Yes | Prices, demand forecast, embedded wind and solar forecasts, transmission wind forecast. |
+| Elexon Insights / BMRS | No | Its day-ahead wind and solar forecast is published after gate closure (`DATA.md` section 4.1). |
+| Open-Meteo | No | No leak-safe weather archive covers 2023 (section 5.2). |
 
 ---
 
-## 3. Timeline
+## 3. How the project ran
 
-Start: **Monday 16 November 2026**. Finish: **Sunday 17 January 2027**.
-Build order: **a thin end-to-end slice first** (prices, then battery, then forecasting), so there is a real result in week 2 and the optimiser is tested before the forecasting work begins.
+The project was planned as nine weeks of about 8 hours from 16 November 2026, building **a thin end-to-end slice first** (prices, then battery, then forecasts) so that there was a real result in week 2. The analysis was finished on 13 December 2026.
 
-| Week | Dates | Focus | Output | Hours |
-|---|---|---|---|---|
-| **1** | 16 Nov - 22 Nov | Repo setup, price file profiled, loader and tests, config, licence and timezone confirmed | Clean hourly price table, tests passing | 8 |
-| **2** | 23 Nov - 29 Nov | Battery LP, simple benchmark, perfect foresight | **M1:** value ceiling in £/MW/day over all complete days | 8 |
-| **3** | 30 Nov - 6 Dec | Demand, wind and solar forecast ingest; weather-history approach settled; publication-time tracking | Feature table with a forecast cut-off function | 8 |
-| **4** | 7 Dec - 13 Dec | Naive and linear baselines, walk-forward framework | **M2:** baseline accuracy table | 8 |
-| **5** | 14 Dec - 20 Dec | LightGBM, error analysis by hour, season and regime | Forecast error report | 8 |
-| **6** | 21 Dec - 27 Dec | Central forecast-driven backtest (holiday week, lighter) | **M3:** headline value captured | 5 |
-| **7** | 28 Dec - 3 Jan | Scenarios, sensitivity and stress tests (holiday week, lighter) | Scenario curves, robustness charts | 5 |
-| **8** | 4 Jan - 10 Jan | Streamlit dashboard | **M4:** working dashboard | 8 |
-| **9** | 11 Jan - 17 Jan | Report, README results, clean-run reproduction, publish | **M5:** public repository | 8 |
+| Stage | What was built | Milestone |
+|---|---|---|
+| 1 | Price loader, tests, config, licence and timezone checks | Clean hourly price table |
+| 2 | Battery linear programme, fixed-hour benchmark, perfect foresight | **M1:** value ceiling (section 8.1) |
+| 3 | Demand, wind and solar forecast loaders, 09:50 cut-off, feature table, leakage test | Leak-safe feature table (907 days) |
+| 4 | Walk-forward validation, naive and ridge baselines, scoring including hour-pick regret | Baseline accuracy |
+| 5 | LightGBM v1-v3, error analysis, headline model frozen | **M2:** forecast accuracy (section 8.2) |
+| 6 | Forecast-driven battery backtest, bootstrap ranges | **M3:** value captured (section 8.3) |
+| 7 | Robustness tests and market scenarios | Sections 8.4-8.5 |
+| 8 | ~~Streamlit dashboard~~ (dropped, see below) | - |
+| 9 | Lint clean-up, one-command rebuild, clean-clone check, write-up | **M5:** public, reproducible repository |
 
-**Milestone exit criteria**
-- **M1 (done):** `run_backtest` produces perfect-foresight and benchmark revenue for every complete delivery day, constraint tests pass, and one chart exists. M1 answers: *with perfect knowledge of tomorrow's prices, how much could a 20 MW / 20 MWh battery earn?* This is the ceiling, not a forecast result.
-- **M2:** baselines scored with MAE, RMSE and bias under walk-forward validation, with no look-ahead (leakage test passes).
-- **M3:** forecast-driven revenue evaluated at actual prices, value captured reported with the undefined-ratio case handled.
-- **M4:** dashboard reads pipeline outputs only, with no separate modelling logic.
-- **M5:** a fresh clone reproduces the headline numbers from the config file alone.
+**Dropped: the dashboard (M4).** A dashboard was designed but not built. It would have presented the same results rather than adding evidence, and everything it would show is in this README and `reports/`.
 
-**Slip rule:** if a week runs over, cut scope in this order: bullish/bearish scenario dashboard panel, then the stress-test extras, then anything optional. Do not cut the leakage tests or the limitations section.
+**Kept throughout:** no feature uses information published after the cut-off; every model variant tried is reported; the headline model and all thresholds were fixed before the results they decide were seen, and where that was not possible it is disclosed (section 8.6).
 
 ---
 
-## 4. Current status
+## 4. Next steps
 
-### Done
-
-| Item | Status |
-|---|---|
-| Price file profiled, licence and timezone confirmed; loader and 11 tests | Done (week 1) |
-| `DATA.md`, config, `.gitignore`, clean-clone check on Python 3.13 | Done (week 1) |
-| Battery LP, fixed-hour benchmark, backtest, 53 dispatch tests | Done (week 2) |
-| **M1:** perfect-foresight ceiling and benchmark from 2023-01-01 | Done (section 8.1) |
-| Forecast cut-off rule (09:50 UK time on D-1) in config and code | Done (week 3) |
-| Loaders: demand forecast, embedded wind/solar, transmission wind | Done (week 3) |
-| Calendar and lagged-price features | Done (week 3) |
-| Feature table (907 days) and leakage test | Done (week 3) |
-| Walk-forward splitter, naive and ridge baselines, scoring incl. hour-pick regret; 72 tests in total | Done (week 4) |
-| LightGBM v1, v2 (day-shape inputs) and v3 (shape target); error analysis; feature importance; 75 tests in total | Done (week 5) |
-| **M2:** accuracy table for six forecasts, headline model frozen | Done (section 8.2) |
-| **M3:** forecast-driven battery backtest, value captured, extreme-day breakdown, bootstrap ranges, chart | Done (week 6, section 8.3) |
-| Robustness tests and bearish / central / bullish scenarios; 80 tests in total | Done (week 7, sections 8.4-8.5) |
-
-### Still to do
-
-| Item | When |
-|---|---|
-| Streamlit dashboard | Week 8 |
-| Final write-up and tidy | Week 9 |
-| Clean-clone re-run of M1, the feature build, M2 and M3 | Before week 7 closes |
-| Fill the author section (section 15) | Any time; the repository is public |
+1. **Test on fresh data.** All models were scored on the same 542 days. The next step is a later period that no model has seen, once leak-safe transmission wind forecasts are available for it. LightGBM v4 (section 8.6) would be evaluated there.
+2. **Weather from 2024.** Add archived weather forecasts (Open-Meteo, fixed two-day lead) and test whether they add value beyond the published demand, wind and solar forecasts.
+3. **Cut-off buffer.** Some forecasts arrive minutes before 09:50; re-run with a 30-minute safety buffer.
+4. **Stronger rule-based benchmarks**, for example dispatching on a seven-day average price shape.
+5. **Hourly demand profile** from the demand forecast's cardinal points, once their time basis is confirmed.
+6. **Half-hourly resolution and intraday re-optimisation**, if a consistent, licensed history exists.
 
 ---
 
@@ -137,7 +122,7 @@ Build order: **a thin end-to-end slice first** (prices, then battery, then forec
 
 **Analysis window.** The headline results use delivery days from **1 January 2023** (`data_window.analysis_start` in the config), which gives **1,416 complete days**. The 2021-22 crisis inflates the ceiling (perfect-foresight mean £54.02/MW/day over the full 1,883 days against £38.00 from 2023) and would distort every comparison, so it is reported as a sensitivity only.
 
-### 5.2 Feature inputs (week 3)
+### 5.2 Feature inputs
 
 Every feature for delivery day D uses only information published at or before **09:50 UK time on D-1**. Full details and handling rules are in `DATA.md`.
 
@@ -153,7 +138,7 @@ Every feature for delivery day D uses only information published at or before **
 
 **Feature table:** `python -m src.features.build` writes `data/cache/features.parquet`: 21,766 hourly rows, **907 complete delivery days from 2 Jan 2023 to 29 Mar 2026**. A day is kept only if every source supplies every hour.
 
-**Weather decision.** Version 1 has no raw weather features. The demand, wind and solar forecasts already carry the weather's effect on the power system, and no leak-safe weather forecast archive covering 2023 was found (Open-Meteo's archived single runs and fixed-lead forecasts start in 2024; its stitched archive and observed-weather files contain hindsight). An optional week 7 experiment adds weather from 2024 onwards and compares results with and without it.
+**Weather decision.** Version 1 has no raw weather features. The demand, wind and solar forecasts already carry the weather's effect on the power system, and no leak-safe weather forecast archive covering 2023 was found (Open-Meteo's archived single runs and fixed-lead forecasts start in 2024; its stitched archive and observed-weather files contain hindsight). Adding weather from 2024 onwards is listed as a next step (section 4).
 
 **Sources reviewed and rejected.** Elexon's day-ahead wind and solar forecast (DGWS) is published at about 16:45 UTC on D-1, after gate closure. NESO's Demand Data Update is a rolling window with no publication times; it is used for sanity checks only.
 
@@ -197,7 +182,7 @@ Raw data is not committed, to keep the repository small and the pipeline reprodu
 
 **Benchmarks.**
 - **Fixed-hour benchmark:** charges at 04:00 and discharges at 18:00 (Europe/London local time) every day, whatever the prices. The hours were chosen a priori as a plausible overnight low and evening peak, not fitted to the data. Because it ignores prices it is deliberately simple.
-- **Forecast-driven schedule (week 6):** optimised on forecast prices, then paid at actual prices.
+- **Forecast-driven schedule:** optimised on forecast prices, then paid at actual prices.
 - **Perfect foresight:** the same optimiser given each day's actual prices. It picks different hours every day and may skip days where the spread does not cover the degradation cost. It is an unattainable upper bound, not a forecast.
 
 **Headline model rule (fixed before any forecast-driven backtest).** The headline forecast-driven result uses the model with the lowest combined cheapest- and dearest-hour regret in the walk-forward validation. Every model's battery result is reported as well. The rule is set in advance so that the headline is not picked after seeing which model earned most. **Applied on 6 Dec 2026: LightGBM v3** (combined regret £6.09/MWh). The choice is now frozen.
@@ -225,7 +210,7 @@ Window: 1 Jan 2023 onwards, 1,416 complete delivery days, 20 MW / 20 MWh battery
 | Worst day | 0.00 | -33.43 |
 | Share of total from top 5% of days | 17% | 23% |
 
-**How to read this.** Perfect foresight is handed each day's actual prices, so it picks the best hours that day. The benchmark uses the same hours every day. The gap between them, about **£15.6/MW/day**, is the most a forecast-driven schedule can add over the benchmark. Value captured in week 6 is the share of that gap a forecast closes. Checks that passed on every day: perfect foresight is never below the benchmark, the battery ends the day at its target state of charge, and there is one charge and one discharge block.
+**How to read this.** Perfect foresight is handed each day's actual prices, so it picks the best hours that day. The benchmark uses the same hours every day. The gap between them, about **£15.6/MW/day**, is the most a forecast-driven schedule can add over the benchmark. Value captured (section 8.3) is the share of that gap a forecast closes. Checks that passed on every day: perfect foresight is never below the benchmark, the battery ends the day at its target state of charge, and there is one charge and one discharge block.
 
 Outputs: `reports/m1_summary_from_2023-01-01.json` and `reports/m1_ceiling_from_2023-01-01.png`. Daily detail is written to `data/cache/` (git-ignored).
 
@@ -253,9 +238,9 @@ Walk-forward validation: 20 folds, **542 test days (31 May 2024 to 29 Mar 2026)*
 
 **What LightGBM relies on** (`reports/m2_lgbm_importance.csv`, v2): recent prices about 59%, wind about 12%, demand about 9%. Only one of the 12 shape inputs (yesterday's maximum) is in the top 10.
 
-**Variant log** (all reported; none dropped): naive 24h, naive 168h, ridge (week 4); LightGBM v1 (week 5); v2 and v3 (added 6 Dec 2026 after the v1 results were seen).
+**Variant log** (all reported; none dropped): naive 24h, naive 168h, ridge; LightGBM v1; v2 and v3 (added 6 Dec 2026 after the v1 results were seen).
 
-Outputs: `reports/m2_baselines.json`, `reports/m2_error_analysis.csv`, `reports/m2_lgbm_importance.csv`, `reports/m2_mae_by_hour.csv`. Forecasts for week 6: `data/cache/m2_predictions.parquet` (git-ignored). Reproduce with `python -m src.forecast.run_m2` then `python -m src.forecast.error_analysis`.
+Outputs: `reports/m2_baselines.json`, `reports/m2_error_analysis.csv`, `reports/m2_lgbm_importance.csv`, `reports/m2_mae_by_hour.csv`. Forecasts used by M3: `data/cache/m2_predictions.parquet` (git-ignored). Reproduce with `python -m src.forecast.run_m2` then `python -m src.forecast.error_analysis`.
 
 ### 8.3 Dispatch value and value captured (M3)
 
@@ -341,7 +326,7 @@ Outputs: `reports/robustness.csv`, `reports/robustness_error_curve.png`. Reprodu
 
 - **First benchmark was too weak.** The original fixed-hour benchmark (charge 02:00, discharge 16:00) earned only **£4.50/MW/day** over the same window. That is a benchmark that barely trades at useful times, and it would have made any forecast look better than it is: the gap to perfect foresight was £33.5, against about £15.6 for the revised benchmark. The hours were revised to 04:00 and 18:00 after this result was seen, so the final choice was made once with knowledge of the first outcome. They were not searched or optimised.
 - **Single-hour regret was an imperfect guide to battery value.** v3 had lower combined regret than v2 but earned slightly less (a tie within noise). The battery charges over about two hours (it draws about 17.4 MWh at up to 20 MW), so the cheapest *pair* of hours matters, not only the cheapest single hour.
-- **LightGBM v4 was designed but deliberately not run.** It would train like v3 with each training day's three cheapest and three dearest hours weighted three times, plus a two-hour "cheapest pair" regret score. It was conceived after the M3 battery results on the test days were seen, so running it on the same days would amount to choosing a model with hindsight. It is left for evaluation on a fresh period of data (section 9).
+- **LightGBM v4 was designed but deliberately not run.** It would train like v3 with each training day's three cheapest and three dearest hours weighted three times, plus a two-hour "cheapest pair" regret score. It was conceived after the M3 battery results on the test days were seen, so running it on the same days would amount to choosing a model with hindsight. It is left for evaluation on a fresh period of data (section 4).
 - **Block fragmentation with a 50% end-of-day state of charge.** An early battery setting allowed the optimiser to split charging and discharging into several blocks per day. Setting the start and end state of charge to 10% fixed it, and the change is covered by tests.
 
 ---
@@ -383,46 +368,44 @@ Outputs: `reports/robustness.csv`, `reports/robustness_error_curve.png`. Reprodu
 │   └── config.yaml             # dates, analysis window, asset parameters, sources, model settings
 ├── data/                       # git-ignored; raw/ holds the NESO CSVs, cache/ holds run outputs
 ├── src/
+│   ├── run_all.py              # rebuilds every result in order
 │   ├── ingest/
-│   │   ├── prices.py           # done: price loader and validation
-│   │   ├── cutoff.py           # done: 09:50 D-1 cut-off in UTC
-│   │   ├── demand.py           # done: NESO demand forecast
-│   │   ├── windsolar.py        # done: NESO embedded wind and solar
-│   │   └── wind.py             # done: NESO transmission wind
+│   │   ├── prices.py           # price loader and validation
+│   │   ├── cutoff.py           # 09:50 D-1 cut-off in UTC
+│   │   ├── demand.py           # NESO demand forecast
+│   │   ├── windsolar.py        # NESO embedded wind and solar
+│   │   └── wind.py             # NESO transmission wind
 │   ├── dispatch/
-│   │   ├── battery.py          # done: battery parameters, settlement, day-by-day LP
-│   │   └── benchmark.py        # done: fixed-hour schedule
+│   │   ├── battery.py          # battery parameters, settlement, day-by-day LP
+│   │   └── benchmark.py        # fixed-hour schedule
 │   ├── backtest/
-│   │   ├── backtest.py         # done: run_backtest and summary statistics
-│   │   ├── run_m1.py           # done: M1 entry point
-│   │   ├── run_m3.py           # done: forecast-driven battery, value captured
-│   │   └── m3_analysis.py      # done: extreme-day breakdown, bootstrap, chart
+│   │   ├── backtest.py         # run_backtest and summary statistics
+│   │   ├── run_m1.py           # M1 entry point
+│   │   ├── run_m3.py           # forecast-driven battery, value captured
+│   │   └── m3_analysis.py      # extreme-day breakdown, bootstrap, chart
 │   ├── features/
-│   │   ├── basic.py            # done: calendar and lagged prices
-│   │   └── build.py            # done: feature table and leakage check
+│   │   ├── basic.py            # calendar and lagged prices
+│   │   └── build.py            # feature table and leakage check
 │   ├── forecast/
-│   │   ├── splits.py           # done: walk-forward folds
-│   │   ├── baselines.py        # done: naive and ridge forecasts
-│   │   ├── shape_features.py   # done: day-shape inputs (v2, v3)
-│   │   ├── gbm.py              # done: LightGBM v1-v3
-│   │   ├── error_analysis.py   # done: error by regime, season, wind
-│   │   ├── evaluate.py         # done: MAE, RMSE, bias, hit rate, regret
-│   │   └── run_m2.py           # done: M2 entry point and variant log
+│   │   ├── splits.py           # walk-forward folds
+│   │   ├── baselines.py        # naive and ridge forecasts
+│   │   ├── shape_features.py   # day-shape inputs (v2, v3)
+│   │   ├── gbm.py              # LightGBM v1-v3
+│   │   ├── error_analysis.py   # error by regime, season, wind
+│   │   ├── evaluate.py         # MAE, RMSE, bias, hit rate, regret
+│   │   └── run_m2.py           # M2 entry point and variant log
 │   ├── scenarios/
-│   │   ├── robustness.py       # done: degradation, battery, benchmark, error-scale tests
-│   │   └── market.py           # done: bearish / central / bullish scenarios
-│   └── reporting/              # planned
-├── app/dashboard.py            # planned: Streamlit (week 8)
-├── notebooks/                  # exploration only; results come from src/
+│   │   ├── robustness.py       # degradation, battery, benchmark, error-scale tests
+│   │   └── market.py           # bearish / central / bullish scenarios
 ├── tests/
-│   ├── test_prices.py          # done: 11 tests
-│   ├── test_dispatch.py        # done: 53 tests
-│   ├── test_features.py        # done: leakage and completeness tests
-│   ├── test_forecast.py        # done: walk-forward and regret tests
-│   ├── test_shape_models.py    # done: shape features and v3 cannot see test-day prices
-│   ├── test_m3.py              # done: perfect forecast = perfect foresight, value-captured maths
-│   └── test_scenarios.py       # done: central scenario = headline forecast, inputs stay in range
-└── reports/                    # M1 summary and chart, M2 accuracy table
+│   ├── test_prices.py          # 11 tests
+│   ├── test_dispatch.py        # 53 tests
+│   ├── test_features.py        # leakage and completeness tests
+│   ├── test_forecast.py        # walk-forward and regret tests
+│   ├── test_shape_models.py    # shape features and v3 cannot see test-day prices
+│   ├── test_m3.py              # perfect forecast = perfect foresight, value-captured maths
+│   └── test_scenarios.py       # central scenario = headline forecast, inputs stay in range
+└── reports/                    # every result: JSON and CSV tables, PNG charts
 ```
 
 ---
@@ -434,60 +417,55 @@ git clone https://github.com/narcinho714/ggg.git
 cd ggg
 python -m venv .venv               # use Python 3.13; on Windows: py -3.13 -m venv .venv
 source .venv/bin/activate          # Windows PowerShell: .\.venv\Scripts\Activate.ps1
-pip install -e ".[dev]"            # or: pip install -r requirements.txt
-
-# download "N2EX GB Day-Ahead Price" from the NESO data portal and save it as
-# data/raw/neso_n2ex_gb_da.csv, then:
-python -m pytest -v
-
-# reproduce M1 (needs matplotlib for the chart; included in the dev extras once added to pyproject)
-pip install matplotlib
-python -m src.backtest.run_m1
-
-# build the feature table (needs the NESO feature files listed in DATA.md section 3)
-python -m src.features.build
-
-# M2: forecasts, accuracy table and error analysis
-python -m src.forecast.run_m2
-python -m src.forecast.error_analysis
-
-# M3: battery revenue for every forecast, analysis and chart
-python -m src.backtest.run_m3
-python -m src.backtest.m3_analysis
-
-# Week 7: robustness tests and scenarios
-python -m src.scenarios.robustness
-python -m src.scenarios.market
+pip install -e ".[dev]"
 ```
 
-Add `pip install -e ".[dashboard]"` from week 8. Data-dependent tests are skipped if the raw file is missing: expect 80 passed with the price file and feature table present; data-dependent tests skip without them.
+Download the six NESO files listed in `DATA.md` and save them in `data/raw/`:
+
+| File in `data/raw/` | NESO dataset |
+|---|---|
+| `neso_n2ex_gb_da.csv` | Day-Ahead Power Exchange prices (Nord Pool): N2EX GB Day-Ahead Price |
+| `archive_1dayahead.csv` | Day Ahead Demand Forecast: Historic Day Ahead Demand Forecasts |
+| `embedded_archive_2023.csv` ... `embedded_archive_2026.csv` | Embedded Solar and Wind Forecast: yearly archives |
+| `neso_wind_dayahead_historic.csv` | Day Ahead Wind Forecast: Historic Day Ahead Wind Forecasts |
+
+Then:
+
+```bash
+python -m pytest -q        # 80 tests; data-dependent tests skip if files are missing
+python -m src.run_all      # rebuilds every number and chart in section 8 (about 4-6 minutes)
+```
+
+Each step can also be run on its own (`python -m src.backtest.run_m1`, `src.features.build`, `src.forecast.run_m2`, `src.forecast.error_analysis`, `src.backtest.run_m3`, `src.backtest.m3_analysis`, `src.scenarios.robustness`, `src.scenarios.market`), in that order.
 
 ---
 
 ## 12. Testing and quality
 
-- Timestamp handling, clock-change days (23 and 25 hours), contiguity and completeness (done).
-- Truncated edge days are never mistaken for clock-change days (done).
-- Data-dependent tests skip cleanly when the raw file is absent (done).
-- Leakage test: no feature uses information published after the cut-off; the test also proves it catches a forecast stamped one minute late (done, week 3).
-- Battery tests: state of charge within limits, no simultaneous charge and discharge, energy balance, a hand-calculated revenue case, 23- and 25-hour days, and perfect foresight never below the benchmark (done, week 2).
-- Shape-model tests: the day-shape inputs and LightGBM v3 do not change when a test day's actual prices change (done, week 5).
-- Walk-forward tests: every training day precedes every test day, each day is tested once, and regret matches a hand calculation (done, week 4).
-- Scenario tests: the central scenario reproduces the headline forecasts exactly, and shifted inputs never leave the training range (done, week 7).
-- M3 tests: a forecast equal to actual prices earns exactly perfect foresight, no schedule beats perfect foresight, and value captured is 0% and 100% at the end points (done, week 6).
-- Backtest tests: forecast-driven decisions use forecasts; perfect foresight stays separate (week 6).
-- Fixed random seeds and pinned versions (`pip freeze` after the first full run).
+- Timestamp handling, clock-change days (23 and 25 hours), contiguity and completeness.
+- Truncated edge days are never mistaken for clock-change days.
+- Data-dependent tests skip cleanly when the raw file is absent.
+- Leakage test: no feature uses information published after the cut-off; the test also proves it catches a forecast stamped one minute late.
+- Battery tests: state of charge within limits, no simultaneous charge and discharge, energy balance, a hand-calculated revenue case, 23- and 25-hour days, and perfect foresight never below the benchmark.
+- Shape-model tests: the day-shape inputs and LightGBM v3 do not change when a test day's actual prices change.
+- Walk-forward tests: every training day precedes every test day, each day is tested once, and regret matches a hand calculation.
+- Scenario tests: the central scenario reproduces the headline forecasts exactly, and shifted inputs never leave the training range.
+- M3 tests: a forecast equal to actual prices earns exactly perfect foresight, no schedule beats perfect foresight, and value captured is 0% and 100% at the end points.
+- Fixed random seeds (LightGBM deterministic mode, seed 42; bootstrap seed 42), so every run gives identical numbers.
+- `ruff` lint checks pass.
 - Note: two price tests assert on the last date of the current CSV (2026-11-17). They will need updating when the file is refreshed.
 
 ---
 
 ## 13. Definition of done
 
-- A fresh clone reproduces every number in section 8 from the config file.
-- All tests pass.
-- Every assumption is stated and every limitation is listed.
-- Results include at least one thing that did not work.
-- No employer data, logic or systems are used anywhere.
+All met on 13 December 2026:
+
+- [x] A fresh clone reproduces every number in section 8 (`python -m src.run_all`).
+- [x] All tests pass (80).
+- [x] Every assumption is stated and every limitation is listed (sections 6 and 9).
+- [x] Results include things that did not work (section 8.6).
+- [x] No employer data, logic or systems are used anywhere.
 
 ---
 
@@ -501,10 +479,6 @@ Add `pip install -e ".[dashboard]"` from week 8. Data-dependent tests are skippe
 - No Elexon or weather data is used in version 1.
 - NESO logos and trademarks are not used, and NESO does not endorse this project.
 - Inspired by the open-source [EpexPredictor](https://github.com/b3nn0/EpexPredictor); this is an independent implementation with a different scope.
-
-## 15. Author
-
-**[Your Name]**, Trade Control Analyst, UK and European power and gas markets. [LinkedIn URL] | [Email]
 
 ## 16. Licence
 
