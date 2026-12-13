@@ -1,7 +1,5 @@
 # Value of a Forecast: GB Day-Ahead Power Price Forecasting and Battery Dispatch
 
-> **Status: complete (December 2026).** Every number in this README is rebuilt from the raw data by one command, `python -m src.run_all` (about 4-6 minutes), and has been reproduced from a clean clone.
-
 A reproducible research project that asks one practical trading question:
 
 **How much value can a forecast-driven battery schedule capture in the Great Britain (GB) day-ahead market, and how robust is that value across market scenarios, forecast errors and operating costs?**
