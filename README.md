@@ -18,8 +18,6 @@ The project forecasts GB day-ahead prices, turns the forecasts into a battery ch
 
 Every input is restricted to what was published before the 09:50 gate closure on the day before delivery, and an automated test checks it on every row.
 
-> **Disclaimer.** Historical simulation for research and learning.
-
 ---
 
 ## 1. Summary
@@ -42,25 +40,10 @@ Every input is restricted to what was published before the 09:50 gate closure on
 
 ---
 
-## 2. Requirements
-
 **Software**
 - Python **3.13** 
 
 **Data.** Six public NESO files (Prices, demand forecast, embedded wind and solar forecasts, transmission wind forecast), downloaded by hand (no API key). Names, sources, retrieval dates and handling rules are in `DATA.md`; the files are not committed. See section 11 for where to save them.
-
-**Accounts and keys:** none needed.
-
----
-
-## 4. Next steps
-
-1. **Test on fresh data.** All models were scored on the same 542 days. The next step is a later period that no model has seen, once leak-safe transmission wind forecasts are available for it. LightGBM v4 (section 8.6) would be evaluated there.
-2. **Weather from 2024.** Add archived weather forecasts (Open-Meteo, fixed two-day lead) and test whether they add value beyond the published demand, wind and solar forecasts.
-3. **Cut-off buffer.** Some forecasts arrive minutes before 09:50; re-run with a 30-minute safety buffer.
-4. **Stronger rule-based benchmarks**, for example dispatching on a seven-day average price shape.
-5. **Hourly demand profile** from the demand forecast's cardinal points, once their time basis is confirmed.
-6. **Half-hourly resolution and intraday re-optimisation**, if a consistent, licensed history exists.
 
 ---
 
@@ -81,8 +64,6 @@ Every input is restricted to what was published before the 09:50 gate closure on
 | Price range | -54.17 to 2,000.05 |
 
 **Timezone.** The loader treats the file as UTC and derives the GB delivery day in `Europe/London`.
-
-**Regimes.** Average prices differ sharply: about £198-204/MWh in the 2021-22 energy crisis against £73-£113 from 2023 to 2026.
 
 **Analysis window.** The headline results use delivery days from **1 January 2023** (`data_window.analysis_start` in the config), which gives **1,416 complete days**. The 2021-22 crisis inflates the ceiling (perfect-foresight mean £54.02/MW/day over the full 1,883 days versus £38.00 from 2023) and would distort every comparison, so it is reported as a sensitivity only.
 
