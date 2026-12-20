@@ -10,11 +10,11 @@ The project forecasts GB day-ahead prices, turns the forecasts into a battery ch
 
 ![Battery revenue by schedule](reports/m3_ladder.png)
 
-**Five findings**
-1. **Using fundamentals is what pays.** Moving from copying yesterday's prices (34% captured) to a model that uses the demand, wind and solar forecasts (ridge, 73%) is worth about £6/MW/day.
+**Findings**
+1. **Forecast pays.** Moving from copying yesterday's prices (34% captured) to a model that uses the demand, wind and solar forecasts (ridge, 73%) is worth about £6/MW/day.
 2. **Better accuracy did not mean more money.** LightGBM cut the typical price error by about 30% against ridge but added at most about 3 points of value captured. A battery needs the hours ranked correctly, not prices predicted precisely.
 3. **The remaining gap is lost on ordinary days, not extreme ones.** On days with a price spike or negative prices the forecast captures 83% of the gap; on flat days 72%. Ordinary days account for 82% of what is still missed.
-4. **A windier market is better for the battery.** In an illustrative scenario with 15% more wind, prices fall but daily spreads widen, and battery revenue rises about 6%.
+4. **A windier market is better for the battery.** In an illustrative scenario with 15% more wind, prices fall but daily spreads widen, and battery revenue rises about 6%. In line with the findings across 'extreme' days, where it's easier for the forecast to identify high and low prices, but struggles with a congregated market with narrow spreads between highs and lows.
 
 Every input is restricted to what was published before the 09:50 gate closure on the day before delivery, and an automated test checks it on every row.
 
@@ -47,9 +47,9 @@ Every input is restricted to what was published before the 09:50 gate closure on
 
 ---
 
-## 5. Data
+## 2. Data
 
-### 5.1 Price file
+### 2.1 Price file
 
 **Source.** NESO data portal, dataset "Day-Ahead Power Exchange prices (Nord Pool)", data file "N2EX GB Day-Ahead Price". Retrieved 17 Nov 2026. Licence: NESO Open Data Licence v1.0. Full details in `DATA.md`.
 
@@ -67,7 +67,7 @@ Every input is restricted to what was published before the 09:50 gate closure on
 
 **Analysis window.** The headline results use delivery days from **1 January 2023** (`data_window.analysis_start` in the config), which gives **1,416 complete days**. The 2021-22 crisis inflates the ceiling (perfect-foresight mean £54.02/MW/day over the full 1,883 days versus £38.00 from 2023) and would distort every comparison, so it is reported as a sensitivity only.
 
-### 5.2 Feature inputs
+### 2.2 Feature inputs
 
 Every feature for delivery day D uses only information published at or before **09:50 UK time on D-1**. Full details and handling rules are in `DATA.md`.
 
@@ -89,7 +89,7 @@ Every feature for delivery day D uses only information published at or before **
 
 ---
 
-## 6. Scope and assumptions
+## 3. Scope and assumptions
 
 - **Price-taker:** the battery does not move the price.
 - **Settlement:** scheduled volumes are assumed to clear at the actual day-ahead price. No order-book, partial-fill or route-to-market effects.
@@ -112,7 +112,7 @@ Every feature for delivery day D uses only information published at or before **
 
 ---
 
-## 7. Method
+## 4. Method
 
 **Features.** Built only from information available at the cut-off (section 5.2). Each row stores the issue time of every forecast it uses, and `check_no_leakage` fails the build and the tests if any is later than the cut-off.
 
@@ -135,7 +135,7 @@ Every feature for delivery day D uses only information published at or before **
 
 ---
 
-## 8. Results
+## 5. Results
 
 Only numbers from reproducible runs appear here. Reproduce with `python -m src.backtest.run_m1` (section 11).
 
@@ -156,7 +156,7 @@ Perfect foresight is handed each day's actual prices, so it picks the best hours
 
 Outputs: `reports/m1_summary_from_2023-01-01.json` and `reports/m1_ceiling_from_2023-01-01.png`. Daily detail is written to `data/cache/` (git-ignored).
 
-### 8.2 Forecast accuracy (M2)
+### 5.2 Forecast accuracy (M2)
 
 Walk-forward validation: 20 folds, **542 test days (31 May 2024 to 29 Mar 2026)**, 13,007 hours, every model scored on the same hours. Errors are forecast minus actual, in £/MWh. A plain-English guide to these results is in `reports/M2_forecast_results_explained.pdf`.
 
@@ -184,7 +184,7 @@ Walk-forward validation: 20 folds, **542 test days (31 May 2024 to 29 Mar 2026)*
 
 Outputs: `reports/m2_baselines.json`, `reports/m2_error_analysis.csv`, `reports/m2_lgbm_importance.csv`, `reports/m2_mae_by_hour.csv`. Forecasts used by M3: `data/cache/m2_predictions.parquet` (git-ignored). Reproduce with `python -m src.forecast.run_m2` then `python -m src.forecast.error_analysis`.
 
-### 8.3 Dispatch value and value captured (M3)
+### 5.3 Dispatch value and value captured (M3)
 
 542 test days (31 May 2024 to 29 Mar 2026), 20 MW / 20 MWh battery, net of the £5/MWh degradation cost. Each forecast's prices go into the same optimiser; every schedule is paid at **actual** prices. Benchmark and perfect foresight are re-run on the same days, so they differ from the M1 figures (which cover 1,416 days).
 
@@ -212,7 +212,7 @@ Value captured = (schedule - benchmark) / (perfect foresight - benchmark), compu
 
 Outputs: `reports/m3_summary.json`, `reports/m3_monthly.csv`, `reports/m3_analysis.json`, `reports/m3_ladder.png`. Daily results: `data/cache/m3_daily.parquet` (git-ignored). Reproduce with `python -m src.backtest.run_m3` then `python -m src.backtest.m3_analysis`.
 
-### 8.4 Scenario comparison
+### 5.4 Scenario comparison
 
 ![Scenario price curves](reports/scenario_curves.png)
 
@@ -228,7 +228,7 @@ Outputs: `reports/m3_summary.json`, `reports/m3_monthly.csv`, `reports/m3_analys
 
 Outputs: `reports/scenarios.json`, `reports/scenario_curves.csv`, `reports/scenario_curves.png`. Reproduce with `python -m src.scenarios.market`.
 
-### 8.5 Robustness
+### 5.5 Robustness
 
 Does the headline (75% of the gap captured, £11.66/MW/day over the benchmark) survive changed assumptions? Same 542 test days, headline forecast (LightGBM v3), all settings fixed before running. Larger batteries get a matching benchmark (2-hour: charge 03:00-04:00, discharge 17:00-18:00; 2 cycles: charge 04:00 and 13:00, discharge 08:00 and 18:00), chosen a priori.
 
@@ -248,13 +248,8 @@ All figures in £/MW/day.
 2. **The operating-cost assumption does not matter.** From £0 to £15/MWh degradation, the forecast's gain stays at £11.66-11.67 and value captured at 75%: every schedule cycles fully on almost every day, so the cost falls on all of them alike.
 3. **A longer battery more than doubles the forecast's value** (£25.36/MW/day, 79% captured): charging over more hours forgives a slightly wrong hour. **Two cycles a day is harder** (68%): the second cycle relies on the smaller morning and midday swings.
 
-**How value falls as forecasts get worse.** The headline forecast's own errors are scaled up or down (0x is a perfect forecast, 2x is double the error):
 
-![Value captured against forecast error](reports/robustness_error_curve.png)
-
-Outputs: `reports/robustness.csv`, `reports/robustness_error_curve.png`. Reproduce with `python -m src.scenarios.robustness`.
-
-### 8.6 What did not work
+### 5.6 What did not work
 
 - **First benchmark was too weak.** The original fixed-hour benchmark (charge 02:00, discharge 16:00) earned only **£4.50/MW/day** over the same window. That is a benchmark that barely trades at useful times, and it would have made any forecast look better than it is
 - **Single-hour regret was an imperfect guide to battery value.** v3 had lower combined regret than v2 but earned slightly less (a tie within noise). The battery charges over about two hours (it draws about 17.4 MWh at up to 20 MW), so the cheapest *pair* of hours matters, not only the cheapest single hour.
@@ -263,7 +258,7 @@ Outputs: `reports/robustness.csv`, `reports/robustness_error_curve.png`. Reprodu
 
 ---
 
-## 9. Limitations
+## 6. Limitations
 
 - Simulation only: no execution, liquidity or market impact.
 - Price-taker with assumed fills at the day-ahead price.
@@ -294,7 +289,7 @@ source .venv/bin/activate          # Windows PowerShell: .\.venv\Scripts\Activat
 pip install -e ".[dev]"
 ```
 
-## 12. Testing and quality
+## 7. Testing and quality
 
 - Timestamp handling, clock-change days (23 and 25 hours), contiguity and completeness.
 - Truncated edge days are never mistaken for clock-change days.
@@ -311,8 +306,5 @@ pip install -e ".[dev]"
 
 ---
 
-## 14. Acknowledgements and data attribution
-
-**Supported by National Energy SO Open Data.**
 
 - Inspired by the open-source [EpexPredictor](https://github.com/b3nn0/EpexPredictor); this is an independent implementation with a different scope.
