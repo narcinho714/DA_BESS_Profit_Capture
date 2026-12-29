@@ -23,7 +23,7 @@ Every input is restricted to what was published before the 09:50 gate closure on
 **Software**
 - Python **3.13** 
 
-**Data.** Six public NESO files (Prices, demand forecast, embedded wind and solar forecasts, transmission wind forecast), downloaded by hand (no API key). Names, sources, retrieval dates and handling rules are in `DATA.md`; the files are not committed. See section 11 for where to save them.
+**Data.** Six public NESO files (Prices, demand forecast, embedded wind and solar forecasts, transmission wind forecast), downloaded by hand (no API key). Names, sources, retrieval dates and handling rules are in `DATA.md`; save inside your data folder.
 
 ---
 
